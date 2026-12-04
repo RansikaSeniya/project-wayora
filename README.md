@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Wayora Pet Nutrition — Full-Stack Project
 
-## Getting Started
+Full-stack pet nutrition web platform split into a **Next.js Frontend** and a **Laravel + MySQL Backend**.
 
-First, run the development server:
+## Folder Structure
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- `frontend/` — Next.js 16 (App Router, TypeScript, Tailwind CSS v4, Framer Motion)
+- `backend/` — Laravel 13 + Laravel Sanctum REST API configured for MySQL (`wayora_db`)
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 1. Backend Setup (`backend/` — Laravel + MySQL)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Start **MySQL** (e.g., via Laragon / XAMPP on `127.0.0.1:3306`) and ensure a database named `wayora_db` exists (Laravel will prompt to create it on first migration, or create `wayora_db` in MySQL).
+2. Check `backend/.env`:
+   ```env
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=wayora_db
+   DB_USERNAME=root
+   DB_PASSWORD=
+   ```
+3. Run migrations & seed the demo account:
+   ```powershell
+   cd backend
+   php artisan migrate --seed
+   php artisan serve --host=127.0.0.1 --port=8000
+   ```
 
-## Learn More
+### Auth API Endpoints (`http://127.0.0.1:8000/api`)
+- `POST /api/register` — Create Pet Parent account (`name`, `email`, `password`, `pet_name`, `pet_type`)
+- `POST /api/login` — Authenticate and issue Sanctum Bearer token (`email`, `password`)
+- `GET /api/user` — Fetch authenticated user (`Authorization: Bearer <token>`)
+- `POST /api/logout` — Revoke current Sanctum token
 
-To learn more about Next.js, take a look at the following resources:
+Demo Account (after `php artisan db:seed`):
+- **Email**: `amara@wayorapets.com`
+- **Password**: `password123`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 2. Frontend Setup (`frontend/` — Next.js)
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Check `frontend/.env.local`:
+   ```env
+   NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api
+   ```
+2. Start the Next.js development server:
+   ```powershell
+   cd frontend
+   npm run dev
+   ```
+3. Open `http://localhost:3000/login` or `http://localhost:3000/register`.
