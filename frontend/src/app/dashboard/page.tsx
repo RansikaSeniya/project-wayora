@@ -218,15 +218,51 @@ const pastOrders = [
   },
 ];
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
+
+interface SupportInquiry {
+  id: number;
+  reference_code: string;
+  topic: string;
+  pet_name: string | null;
+  pet_type: string;
+  message: string;
+  status: string;
+  created_at: string;
+}
+
 export default function DashboardPage() {
   const { addToBowl, openBowl } = useBowl();
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
   const router = useRouter();
   const [pets, setPets] = useState<PetProfile[]>(initialPets);
   const [selectedPetId, setSelectedPetId] = useState<string>("mochi");
   const [pausedPets, setPausedPets] = useState<Record<string, boolean>>({});
   const [showSwapModal, setShowSwapModal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [inquiries, setInquiries] = useState<SupportInquiry[]>([]);
+
+  useEffect(() => {
+    if (!token) return;
+    fetch(`${API_BASE_URL}/contact/my`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    })
+      .then(async (res) => {
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.inquiries)) {
+            setInquiries(data.inquiries);
+          }
+        }
+      })
+      .catch(() => {
+        // Ignore if offline
+      });
+  }, [token]);
 
   useEffect(() => {
     if (user?.pet_name) {
@@ -725,6 +761,63 @@ export default function DashboardPage() {
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* My Kitchen Support Tickets (from Laravel + MySQL) */}
+            <div className="rounded-[36px] bg-[#FFF2F7]/95 backdrop-blur-xl border border-white/85 p-6 sm:p-8 shadow-[0_24px_60px_-15px_rgba(200,45,100,0.22)] space-y-5">
+              <div className="flex items-center justify-between">
+                <h3 style={display} className="text-xl sm:text-2xl font-bold text-[#1F1924]">
+                  My Kitchen Support Notes
+                </h3>
+                <Link
+                  href="/contact"
+                  style={display}
+                  className="text-xs font-bold text-[#E8457A] hover:underline"
+                >
+                  New Note →
+                </Link>
+              </div>
+
+              {inquiries.length === 0 ? (
+                <div className="p-5 rounded-3xl bg-white border border-[#F6BFD3] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#6E5664]">
+                  <span>
+                    Have a question for our vet nutritionists or delivery desk? Your submitted notes will appear here.
+                  </span>
+                  <Link href="/contact" className="shrink-0">
+                    <Button variant="pink" size="sm" style={display}>
+                      <span>Ask a Question</span>
+                    </Button>
+                  </Link>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {inquiries.map((inq) => (
+                    <div
+                      key={inq.id}
+                      className="p-4 sm:p-5 rounded-3xl bg-white border border-[#F6BFD3] space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span style={display} className="font-bold text-sm text-[#1F1924]">
+                            #{inq.reference_code}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#FFE0EC] text-[#E8457A] text-[10px] font-bold">
+                            {inq.topic}
+                          </span>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F0] text-[#1E965B] text-[10px] font-bold uppercase">
+                          {inq.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#5C4653] line-clamp-2">{inq.message}</p>
+                      <p className="text-[11px] text-[#9E8292]">
+                        {inq.pet_name ? `For ${inq.pet_name} • ` : ""}
+                        {new Date(inq.created_at).toLocaleDateString()}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -4,13 +4,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import Navbar from "@/components/Navbar";
+import { useAuth } from "@/components/AuthContext";
 import { Button } from "@/components/ui/button";
 import {
+  AlertCircle,
   ArrowRight,
   CheckCircle2,
   Clock,
   HeartHandshake,
   HelpCircle,
+  Loader2,
   Mail,
   MapPin,
   MessageSquareHeart,
@@ -23,6 +26,9 @@ import {
   Truck,
   User,
 } from "lucide-react";
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
 
 const display = { fontFamily: "var(--font-display)" } as const;
 
@@ -166,6 +172,7 @@ const contactFaqs = [
 ];
 
 export default function ContactPage() {
+  const { user, token } = useAuth();
   const [heroSlide, setHeroSlide] = useState(0);
   const [petType, setPetType] = useState<"cat" | "dog">("cat");
   const [selectedTopic, setSelectedTopic] = useState(topicOptions[0]);
@@ -173,8 +180,24 @@ export default function ContactPage() {
   const [email, setEmail] = useState("");
   const [petName, setPetName] = useState("");
   const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [referenceCode, setReferenceCode] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+  useEffect(() => {
+    if (user) {
+      setName((prev) => prev || user.name || "");
+      setEmail((prev) => prev || user.email || "");
+      if (user.pet_name) {
+        setPetName((prev) => prev || user.pet_name || "");
+      }
+      if (user.pet_type === "cat" || user.pet_type === "dog") {
+        setPetType(user.pet_type);
+      }
+    }
+  }, [user]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -183,9 +206,57 @@ export default function ContactPage() {
     return () => clearInterval(timer);
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setError(null);
+    setIsSubmitting(true);
+
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/contact`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          name,
+          email,
+          pet_name: petName,
+          pet_type: petType,
+          topic: selectedTopic,
+          message,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        const rawMsg =
+          typeof data?.message === "string"
+            ? data.message
+            : "Unable to send your message right now. Please try again.";
+        const safeMsg = rawMsg.toLowerCase().includes("sqlstate")
+          ? "Unable to send your message right now. Please try again shortly."
+          : rawMsg;
+        throw new Error(safeMsg);
+      }
+
+      setReferenceCode(data?.inquiry?.reference_code || null);
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Cannot reach the Wayora API server. Please make sure `php artisan serve` is running."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -508,7 +579,9 @@ export default function ContactPage() {
                   <CheckCircle2 className="w-10 h-10" />
                 </div>
                 <span className="inline-block px-4 py-1 rounded-full bg-[#FFE0EC] text-[#E8457A] text-xs font-bold uppercase tracking-wider">
-                  Message Received
+                  {referenceCode
+                    ? `Ticket #${referenceCode} Saved`
+                    : "Message Received"}
                 </span>
                 <h3
                   style={display}
@@ -533,6 +606,7 @@ export default function ContactPage() {
                     style={display}
                     onClick={() => {
                       setSubmitted(false);
+                      setReferenceCode(null);
                       setMessage("");
                     }}
                   >
@@ -562,6 +636,17 @@ export default function ContactPage() {
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-5">
+                  {error && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#FFE0E9] border border-[#F59DB8] text-[#B42353] text-xs sm:text-sm font-medium"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{error}</span>
+                    </motion.div>
+                  )}
+
                   {/* Pet Type Toggle */}
                   <div>
                     <label
@@ -719,10 +804,20 @@ export default function ContactPage() {
                       variant="lime"
                       size="lg"
                       style={display}
+                      disabled={isSubmitting}
                       className="text-base px-8"
                     >
-                      <Send className="w-4 h-4" />
-                      <span>Send Message</span>
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Sending...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-4 h-4" />
+                          <span>Send Message</span>
+                        </>
+                      )}
                     </Button>
                   </div>
                 </form>
