@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useBowl } from "@/components/BowlContext";
+import { useAuth } from "@/components/AuthContext";
 import { Button } from "@/components/ui/button";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -13,6 +15,7 @@ import {
   Clock,
   CreditCard,
   HeartHandshake,
+  Loader2,
   MapPin,
   Minus,
   Package,
@@ -26,6 +29,9 @@ import {
   Truck,
   User,
 } from "lucide-react";
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
 
 const display = { fontFamily: "var(--font-display)" } as const;
 
@@ -80,6 +86,7 @@ const deliveryDays = [
 
 export default function CheckoutPage() {
   const { items, totalPrice, updateQuantity, removeFromBowl, clearBowl } = useBowl();
+  const { user, token } = useAuth();
 
   // Delivery & Customer Form
   const [parentName, setParentName] = useState("Amara Perera");
@@ -96,7 +103,20 @@ export default function CheckoutPage() {
 
   // Order Placement & Live Tracking
   const [orderPlaced, setOrderPlaced] = useState(false);
+  const [orderNumber, setOrderNumber] = useState("WAY-92841");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [trackingStep, setTrackingStep] = useState(2); // 1: Kitchen steaming, 2: Cold-Insulated, 3: Out for delivery
+
+  useEffect(() => {
+    if (user) {
+      if (user.name) setParentName(user.name);
+      if (user.pet_name) setPetName(user.pet_name);
+      if (user.pet_type === "cat" || user.pet_type === "dog") {
+        setPetType(user.pet_type);
+      }
+    }
+  }, [user]);
 
   // Math
   const subtotal = totalPrice > 0 ? totalPrice : 48.0; // fallback preview if visited directly
@@ -105,10 +125,78 @@ export default function CheckoutPage() {
   const shippingFee = subtotal >= 50 ? 0 : 5.0;
   const grandTotal = Math.max(0, subtotal - discountAmount + shippingFee);
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const selectedSlot =
+    deliveryDays.find((d) => d.day === selectedDay)?.slot ||
+    "8:00 AM – 1:00 PM";
+
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    setOrderPlaced(true);
-    clearBowl();
+    setError(null);
+    setIsSubmitting(true);
+
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/orders`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          parent_name: parentName,
+          email: user?.email || undefined,
+          pet_name: petName,
+          pet_type: petType,
+          phone,
+          address,
+          instructions,
+          delivery_day: selectedDay,
+          delivery_slot: selectedSlot,
+          frequency,
+          payment_method: paymentMethod,
+          promo_applied: promoApplied,
+          items: items.map((i) => ({
+            id: i.id,
+            name: i.name,
+            category: i.category,
+            price: i.price,
+            quantity: i.quantity,
+            image: i.image,
+          })),
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        const rawMsg =
+          typeof data?.message === "string"
+            ? data.message
+            : "Unable to place your order right now. Please try again.";
+        const safeMsg = rawMsg.toLowerCase().includes("sqlstate")
+          ? "Unable to place your order right now. Please try again shortly."
+          : rawMsg;
+        throw new Error(safeMsg);
+      }
+
+      if (data?.order?.order_number) {
+        setOrderNumber(data.order.order_number);
+      }
+      setOrderPlaced(true);
+      clearBowl();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Cannot reach the Wayora API server. Make sure `php artisan serve` is running."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -165,7 +253,7 @@ export default function CheckoutPage() {
                 <CheckCircle2 className="w-10 h-10" />
               </div>
               <span className="inline-block px-4 py-1 rounded-full bg-[#FFE0EC] text-[#E8457A] text-xs font-bold uppercase tracking-wider">
-                Order #WAY-92841 Confirmed
+                Order #{orderNumber} Confirmed
               </span>
               <h2 style={display} className="text-3xl sm:text-4xl font-bold text-[#1F1924]">
                 Cooking for {petName}!
@@ -187,7 +275,7 @@ export default function CheckoutPage() {
                     Delivery Window
                   </span>
                   <div style={display} className="text-xl font-bold text-[#1F1924]">
-                    {selectedDay} • 8:00 AM – 1:00 PM
+                    {selectedDay} • {selectedSlot}
                   </div>
                 </div>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F8F0] text-[#1E965B] text-xs font-semibold">
@@ -572,16 +660,32 @@ export default function CheckoutPage() {
                 </div>
 
                 {/* Submit Order Button */}
-                <div className="pt-2">
+                <div className="pt-2 space-y-3">
+                  {error && (
+                    <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#FFE0E9] border border-[#F59DB8] text-[#B42353] text-xs sm:text-sm font-medium">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{error}</span>
+                    </div>
+                  )}
                   <Button
                     type="submit"
                     variant="lime"
                     size="lg"
                     style={display}
+                    disabled={isSubmitting}
                     className="w-full text-base h-14"
                   >
-                    <span>Place Fresh Bowl Order (${grandTotal.toFixed(2)})</span>
-                    <ArrowRight className="w-5 h-5" />
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <span>Confirming Chilled Order...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Place Fresh Bowl Order (${grandTotal.toFixed(2)})</span>
+                        <ArrowRight className="w-5 h-5" />
+                      </>
+                    )}
                   </Button>
                   <p className="text-center text-[11px] text-[#8B7280] mt-2">
                     🔒 256-Bit SSL Encrypted • 100% Clean-Bowl Guarantee

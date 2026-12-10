@@ -232,6 +232,20 @@ interface SupportInquiry {
   created_at: string;
 }
 
+interface SavedOrder {
+  id: number;
+  order_number: string;
+  total_amount: number;
+  chilled_temp: string;
+  status: string;
+  created_at: string;
+  items: {
+    id: number;
+    recipe_name: string;
+    quantity: number;
+  }[];
+}
+
 export default function DashboardPage() {
   const { addToBowl, openBowl } = useBowl();
   const { user, token, logout } = useAuth();
@@ -242,15 +256,16 @@ export default function DashboardPage() {
   const [showSwapModal, setShowSwapModal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [inquiries, setInquiries] = useState<SupportInquiry[]>([]);
+  const [savedOrders, setSavedOrders] = useState<SavedOrder[]>([]);
 
   useEffect(() => {
     if (!token) return;
-    fetch(`${API_BASE_URL}/contact/my`, {
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-    })
+    const headers = {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+
+    fetch(`${API_BASE_URL}/contact/my`, { headers })
       .then(async (res) => {
         if (res.ok) {
           const data = await res.json();
@@ -259,9 +274,18 @@ export default function DashboardPage() {
           }
         }
       })
-      .catch(() => {
-        // Ignore if offline
-      });
+      .catch(() => {});
+
+    fetch(`${API_BASE_URL}/orders/my`, { headers })
+      .then(async (res) => {
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.orders)) {
+            setSavedOrders(data.orders);
+          }
+        }
+      })
+      .catch(() => {});
   }, [token]);
 
   useEffect(() => {
@@ -725,7 +749,21 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-3">
-                {pastOrders.map((ord) => (
+                {(savedOrders.length > 0
+                  ? savedOrders.map((ord) => ({
+                      orderId: `#${ord.order_number}`,
+                      date: new Date(ord.created_at).toLocaleDateString(),
+                      itemsSummary:
+                        ord.items
+                          ?.map((it) => `${it.recipe_name} (x${it.quantity})`)
+                          .join(" + ") || "Wayora Fresh Box",
+                      total: ord.total_amount,
+                      temp: `${ord.chilled_temp} Chilled`,
+                      status:
+                        ord.status.charAt(0).toUpperCase() + ord.status.slice(1),
+                    }))
+                  : pastOrders
+                ).map((ord) => (
                   <div
                     key={ord.orderId}
                     className="p-4 sm:p-5 rounded-3xl bg-white border border-[#F6BFD3] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
