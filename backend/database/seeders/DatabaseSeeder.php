@@ -25,5 +25,7 @@ class DatabaseSeeder extends Seeder
                 'pet_type' => 'cat',
             ]
         );
+
+        $this->call(RecipeSeeder::class);
     }
 }

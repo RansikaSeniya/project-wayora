@@ -256,8 +256,12 @@ const ingredientSpotlight = [
   },
 ];
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
+
 export default function RecipesPage() {
   const [heroSlide, setHeroSlide] = useState(0);
+  const [recipes, setRecipes] = useState(allRecipes);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [activeIngredient, setActiveIngredient] = useState(0);
   const { addToBowl, updateQuantity, getItemQuantity, openBowl } = useBowl();
@@ -270,6 +274,56 @@ export default function RecipesPage() {
   >("playful");
 
   useEffect(() => {
+    fetch(`${API_BASE_URL}/recipes`, {
+      headers: { Accept: "application/json" },
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data?.recipes) && data.recipes.length > 0) {
+          setRecipes(
+            data.recipes.map(
+              (r: {
+                id: number;
+                name: string;
+                category: string;
+                pet_type: "cat" | "dog";
+                badge?: string;
+                protein: string;
+                moisture: string;
+                calories: string;
+                price: number;
+                rating: string;
+                reviews_count: number;
+                superfoods?: string[];
+                image: string;
+                description: string;
+              }) => ({
+                id: r.id,
+                name: r.name,
+                category: r.category,
+                petType: r.pet_type === "dog" ? ("dog" as const) : ("cat" as const),
+                badge: r.badge || "Fresh Steamed",
+                protein: r.protein,
+                moisture: r.moisture,
+                calories: r.calories,
+                price: `$${Number(r.price).toFixed(2)}`,
+                rating: r.rating || "5.0",
+                reviews: r.reviews_count ?? 120,
+                superfoods: Array.isArray(r.superfoods) ? r.superfoods : [],
+                image: r.image,
+                description: r.description,
+              })
+            )
+          );
+        }
+      })
+      .catch(() => {
+        // Gracefully keep default recipes if backend is offline
+      });
+  }, []);
+
+  useEffect(() => {
     const timer = setInterval(() => {
       setHeroSlide((prev) => (prev + 1) % heroSlides.length);
     }, 3200);
@@ -279,8 +333,8 @@ export default function RecipesPage() {
   const categories = ["All", "Cats", "Dogs", "Kittens & Puppies"];
   const filteredRecipes =
     selectedCategory === "All"
-      ? allRecipes
-      : allRecipes.filter((r) => r.category === selectedCategory);
+      ? recipes
+      : recipes.filter((r) => r.category === selectedCategory);
 
   /* Calculate daily pouches & calories */
   const baseCaloriesPerKg = calcPetType === "cat" ? 55 : 48;
