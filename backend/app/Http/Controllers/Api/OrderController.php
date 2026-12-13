@@ -5,14 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
-use Illuminate\Database\QueryException;
+use App\Traits\ApiErrorResponses;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 class OrderController extends Controller
 {
+    use ApiErrorResponses;
+
     /**
      * Place a new chilled fresh bowl order and persist order + items in MySQL.
      */
@@ -24,28 +25,35 @@ class OrderController extends Controller
                 'email' => ['nullable', 'string', 'email', 'max:255'],
                 'pet_name' => ['required', 'string', 'max:120'],
                 'pet_type' => ['nullable', 'string', 'in:cat,dog'],
-                'phone' => ['required', 'string', 'max:50'],
-                'address' => ['required', 'string', 'max:500'],
+                'phone' => ['required', 'string', 'min:6', 'max:50'],
+                'address' => ['required', 'string', 'min:5', 'max:500'],
                 'instructions' => ['nullable', 'string', 'max:500'],
                 'delivery_day' => ['required', 'string', 'max:60'],
                 'delivery_slot' => ['nullable', 'string', 'max:80'],
                 'frequency' => ['nullable', 'string', 'in:subscription,one-time'],
                 'payment_method' => ['nullable', 'string', 'in:card,cod'],
                 'promo_applied' => ['nullable', 'boolean'],
-                'items' => ['nullable', 'array'],
+                'items' => ['nullable', 'array', 'max:30'],
                 'items.*.id' => ['nullable', 'integer'],
                 'items.*.name' => ['required_with:items', 'string', 'max:255'],
                 'items.*.category' => ['nullable', 'string', 'max:50'],
-                'items.*.price' => ['required_with:items', 'numeric', 'min:0'],
+                'items.*.price' => ['required_with:items', 'numeric', 'min:0', 'max:10000'],
                 'items.*.quantity' => ['required_with:items', 'integer', 'min:1', 'max:50'],
                 'items.*.image' => ['nullable', 'string', 'max:500'],
             ],
             [
                 'parent_name.required' => 'Please enter your name.',
                 'pet_name.required' => 'Please enter your pet’s name.',
+                'pet_type.in' => 'Pet type must be either cat or dog.',
                 'phone.required' => 'Please enter a contact phone number for delivery.',
+                'phone.min' => 'Please enter a valid contact phone number.',
                 'address.required' => 'Please enter your delivery address.',
+                'address.min' => 'Please enter a complete delivery address.',
                 'delivery_day.required' => 'Please select a chilled delivery day.',
+                'frequency.in' => 'Please choose either subscription or one-time delivery.',
+                'payment_method.in' => 'Please choose either card or cash on delivery.',
+                'items.*.quantity.min' => 'Item quantity must be at least 1.',
+                'items.*.quantity.max' => 'Maximum quantity per item is 50.',
             ]
         );
 
@@ -95,7 +103,7 @@ class OrderController extends Controller
                     'user_id' => $authUser?->id,
                     'order_number' => $orderNumber,
                     'parent_name' => trim($validated['parent_name']),
-                    'email' => isset($validated['email'])
+                    'email' => isset($validated['email']) && trim($validated['email']) !== ''
                         ? strtolower(trim($validated['email']))
                         : $authUser?->email,
                     'pet_name' => trim($validated['pet_name']),
@@ -135,18 +143,16 @@ class OrderController extends Controller
             });
 
             return response()->json([
+                'success' => true,
                 'message' => 'Fresh bowl order confirmed and sent to our steam kitchen!',
                 'order' => $order,
             ], 201);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to create order due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to place your order right now. Please try again in a moment.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'creating order',
+                'Unable to place your order right now. Please try again in a moment.'
+            );
         }
     }
 
@@ -158,6 +164,14 @@ class OrderController extends Controller
         try {
             $user = $request->user();
 
+            if (! $user) {
+                return $this->errorResponse(
+                    'Session expired or unauthorized. Please sign in again.',
+                    401,
+                    'UNAUTHENTICATED'
+                );
+            }
+
             $orders = Order::with('items')
                 ->where(function ($query) use ($user) {
                     $query->where('user_id', $user->id)
@@ -168,17 +182,15 @@ class OrderController extends Controller
                 ->get();
 
             return response()->json([
+                'success' => true,
                 'orders' => $orders,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to fetch user orders due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to load your order history right now.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'fetching user orders',
+                'Unable to load your order history right now.'
+            );
         }
     }
 
@@ -187,29 +199,39 @@ class OrderController extends Controller
      */
     public function show(string $orderNumber): JsonResponse
     {
+        $cleanNumber = strtoupper(trim($orderNumber));
+
+        if ($cleanNumber === '' || strlen($cleanNumber) > 32 || ! preg_match('/^[A-Z0-9-]+$/', $cleanNumber)) {
+            return $this->errorResponse(
+                'Invalid order number format. Example: WAY-90715.',
+                400,
+                'INVALID_ORDER_NUMBER'
+            );
+        }
+
         try {
             $order = Order::with('items')
-                ->where('order_number', strtoupper(trim($orderNumber)))
+                ->where('order_number', $cleanNumber)
                 ->first();
 
             if (! $order) {
-                return response()->json([
-                    'message' => 'Order not found. Please check your order number.',
-                ], 404);
+                return $this->errorResponse(
+                    'Order not found. Please check your order number.',
+                    404,
+                    'ORDER_NOT_FOUND'
+                );
             }
 
             return response()->json([
+                'success' => true,
                 'order' => $order,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to look up order due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to look up that order right now.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'looking up order',
+                'Unable to look up that order right now.'
+            );
         }
     }
 }

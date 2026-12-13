@@ -4,14 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use Illuminate\Database\QueryException;
+use App\Traits\ApiErrorResponses;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
 
 class AuthController extends Controller
 {
+    use ApiErrorResponses;
+
     /**
      * Register a new Pet Parent account and return a Sanctum API token.
      */
@@ -21,7 +22,7 @@ class AuthController extends Controller
             [
                 'name' => ['required', 'string', 'max:255'],
                 'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-                'password' => ['required', 'string', 'min:8'],
+                'password' => ['required', 'string', 'min:8', 'max:128'],
                 'pet_name' => ['nullable', 'string', 'max:120'],
                 'pet_type' => ['nullable', 'string', 'in:cat,dog'],
             ],
@@ -32,6 +33,8 @@ class AuthController extends Controller
                 'email.unique' => 'An account with this email address already exists. Please sign in instead.',
                 'password.required' => 'Please create a password.',
                 'password.min' => 'Your password must be at least 8 characters long.',
+                'password.max' => 'Your password may not be longer than 128 characters.',
+                'pet_type.in' => 'Pet type must be either cat or dog.',
             ]
         );
 
@@ -40,26 +43,26 @@ class AuthController extends Controller
                 'name' => trim($validated['name']),
                 'email' => strtolower(trim($validated['email'])),
                 'password' => Hash::make($validated['password']),
-                'pet_name' => isset($validated['pet_name']) ? trim($validated['pet_name']) : null,
+                'pet_name' => isset($validated['pet_name']) && trim($validated['pet_name']) !== ''
+                    ? trim($validated['pet_name'])
+                    : null,
                 'pet_type' => $validated['pet_type'] ?? 'cat',
             ]);
 
             $token = $user->createToken('wayora-auth-token')->plainTextToken;
 
             return response()->json([
+                'success' => true,
                 'message' => 'Account created successfully.',
                 'user' => $user,
                 'token' => $token,
             ], 201);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to register user due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to create your account right now. Please try again in a moment.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'user registration',
+                'Unable to create your account right now. Please try again in a moment.'
+            );
         }
     }
 
@@ -71,7 +74,7 @@ class AuthController extends Controller
         $validated = $request->validate(
             [
                 'email' => ['required', 'string', 'email'],
-                'password' => ['required', 'string'],
+                'password' => ['required', 'string', 'max:128'],
             ],
             [
                 'email.required' => 'Please enter your email address.',
@@ -84,27 +87,27 @@ class AuthController extends Controller
             $user = User::where('email', strtolower(trim($validated['email'])))->first();
 
             if (! $user || ! Hash::check($validated['password'], $user->password)) {
-                return response()->json([
-                    'message' => 'Invalid email or password. Please check your credentials.',
-                ], 401);
+                return $this->errorResponse(
+                    'Invalid email or password. Please check your credentials.',
+                    401,
+                    'INVALID_CREDENTIALS'
+                );
             }
 
             $token = $user->createToken('wayora-auth-token')->plainTextToken;
 
             return response()->json([
+                'success' => true,
                 'message' => 'Signed in successfully.',
                 'user' => $user,
                 'token' => $token,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to sign in user due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to sign in right now. Please try again in a moment.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'user login',
+                'Unable to sign in right now. Please try again in a moment.'
+            );
         }
     }
 
@@ -113,9 +116,28 @@ class AuthController extends Controller
      */
     public function me(Request $request): JsonResponse
     {
-        return response()->json([
-            'user' => $request->user(),
-        ]);
+        try {
+            $user = $request->user();
+
+            if (! $user) {
+                return $this->errorResponse(
+                    'Session expired or unauthorized. Please sign in again.',
+                    401,
+                    'UNAUTHENTICATED'
+                );
+            }
+
+            return response()->json([
+                'success' => true,
+                'user' => $user,
+            ]);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'fetching authenticated user',
+                'Unable to load your profile right now.'
+            );
+        }
     }
 
     /**
@@ -123,10 +145,29 @@ class AuthController extends Controller
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()?->currentAccessToken()?->delete();
+        try {
+            $user = $request->user();
 
-        return response()->json([
-            'message' => 'Logged out successfully.',
-        ]);
+            if (! $user) {
+                return $this->errorResponse(
+                    'Session expired or unauthorized. Please sign in again.',
+                    401,
+                    'UNAUTHENTICATED'
+                );
+            }
+
+            $user->currentAccessToken()?->delete();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Logged out successfully.',
+            ]);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'user logout',
+                'Unable to complete sign out right now. Please try again.'
+            );
+        }
     }
 }

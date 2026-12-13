@@ -4,13 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MealPlan;
-use Illuminate\Database\QueryException;
+use App\Traits\ApiErrorResponses;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 class MealPlanController extends Controller
 {
+    use ApiErrorResponses;
+
     /**
      * Calculate and save a custom pet meal plan to MySQL.
      */
@@ -23,14 +24,19 @@ class MealPlanController extends Controller
                 'age_bracket' => ['required', 'string', 'in:baby,adult,senior'],
                 'weight_kg' => ['required', 'numeric', 'min:0.5', 'max:80'],
                 'activity_level' => ['required', 'string', 'in:chill,playful,athletic'],
-                'health_goals' => ['nullable', 'array'],
+                'health_goals' => ['nullable', 'array', 'max:10'],
                 'health_goals.*' => ['string', 'max:50'],
                 'primary_recipe' => ['nullable', 'string', 'max:255'],
                 'secondary_recipe' => ['nullable', 'string', 'max:255'],
             ],
             [
                 'pet_name.required' => 'Please enter your pet’s name.',
+                'pet_type.in' => 'Pet type must be either cat or dog.',
+                'age_bracket.in' => 'Please choose baby, adult, or senior life stage.',
                 'weight_kg.required' => 'Please enter your pet’s weight.',
+                'weight_kg.min' => 'Pet weight must be at least 0.5 kg.',
+                'weight_kg.max' => 'Pet weight cannot exceed 80 kg.',
+                'activity_level.in' => 'Please choose chill, playful, or athletic activity level.',
             ]
         );
 
@@ -82,18 +88,16 @@ class MealPlanController extends Controller
             ]);
 
             return response()->json([
+                'success' => true,
                 'message' => 'Custom meal plan saved for '.$plan->pet_name.'!',
                 'meal_plan' => $plan,
             ], 201);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to save meal plan due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to save your meal plan right now. Please try again shortly.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'saving meal plan',
+                'Unable to save your meal plan right now. Please try again shortly.'
+            );
         }
     }
 
@@ -103,22 +107,30 @@ class MealPlanController extends Controller
     public function myPlans(Request $request): JsonResponse
     {
         try {
-            $plans = MealPlan::where('user_id', $request->user()->id)
+            $user = $request->user();
+
+            if (! $user) {
+                return $this->errorResponse(
+                    'Session expired or unauthorized. Please sign in again.',
+                    401,
+                    'UNAUTHENTICATED'
+                );
+            }
+
+            $plans = MealPlan::where('user_id', $user->id)
                 ->latest()
                 ->get();
 
             return response()->json([
+                'success' => true,
                 'meal_plans' => $plans,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to fetch user meal plans due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to load your saved meal plans right now.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'fetching user meal plans',
+                'Unable to load your saved meal plans right now.'
+            );
         }
     }
 
@@ -127,39 +139,71 @@ class MealPlanController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $validated = $request->validate([
-            'is_paused' => ['sometimes', 'boolean'],
-            'primary_recipe' => ['sometimes', 'string', 'max:255'],
-            'secondary_recipe' => ['sometimes', 'nullable', 'string', 'max:255'],
-        ]);
+        if ($id <= 0) {
+            return $this->errorResponse(
+                'Invalid meal plan ID.',
+                400,
+                'INVALID_ID'
+            );
+        }
+
+        $validated = $request->validate(
+            [
+                'is_paused' => ['sometimes', 'boolean'],
+                'primary_recipe' => ['sometimes', 'string', 'max:255'],
+                'secondary_recipe' => ['sometimes', 'nullable', 'string', 'max:255'],
+            ],
+            [
+                'is_paused.boolean' => 'Pause status must be true or false.',
+                'primary_recipe.string' => 'Primary recipe must be a valid recipe name.',
+            ]
+        );
+
+        if (count($validated) === 0) {
+            return $this->errorResponse(
+                'Please provide at least one field to update (pause status or recipe).',
+                422,
+                'EMPTY_UPDATE'
+            );
+        }
 
         try {
+            $user = $request->user();
+
+            if (! $user) {
+                return $this->errorResponse(
+                    'Session expired or unauthorized. Please sign in again.',
+                    401,
+                    'UNAUTHENTICATED'
+                );
+            }
+
             $plan = MealPlan::where('id', $id)
-                ->where('user_id', $request->user()->id)
+                ->where('user_id', $user->id)
                 ->first();
 
             if (! $plan) {
-                return response()->json([
-                    'message' => 'Meal plan not found for your account.',
-                ], 404);
+                return $this->errorResponse(
+                    'Meal plan not found for your account.',
+                    404,
+                    'MEAL_PLAN_NOT_FOUND'
+                );
             }
 
             $plan->fill($validated);
             $plan->save();
 
             return response()->json([
+                'success' => true,
                 'message' => 'Meal plan updated successfully.',
                 'meal_plan' => $plan,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to update meal plan due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to update your meal plan right now.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'updating meal plan',
+                'Unable to update your meal plan right now.'
+            );
         }
     }
 }

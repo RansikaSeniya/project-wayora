@@ -4,27 +4,38 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Recipe;
-use Illuminate\Database\QueryException;
+use App\Traits\ApiErrorResponses;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 class RecipeController extends Controller
 {
+    use ApiErrorResponses;
+
     /**
      * List active Wayora fresh recipes with optional category and search filters.
      */
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate(
+            [
+                'category' => ['nullable', 'string', 'max:60'],
+                'search' => ['nullable', 'string', 'max:100'],
+            ],
+            [
+                'search.max' => 'Search query may not exceed 100 characters.',
+            ]
+        );
+
         try {
             $query = Recipe::query()->where('is_active', true);
 
-            $category = $request->query('category');
+            $category = $validated['category'] ?? null;
             if (is_string($category) && $category !== '' && strtolower($category) !== 'all') {
                 $query->where('category', $category);
             }
 
-            $search = $request->query('search');
+            $search = $validated['search'] ?? null;
             if (is_string($search) && trim($search) !== '') {
                 $term = '%'.trim($search).'%';
                 $query->where(function ($q) use ($term) {
@@ -37,17 +48,15 @@ class RecipeController extends Controller
             $recipes = $query->orderBy('id')->get();
 
             return response()->json([
+                'success' => true,
                 'recipes' => $recipes,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to fetch recipes due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to load recipes right now. Please try again shortly.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'fetching recipes catalog',
+                'Unable to load recipes right now. Please try again shortly.'
+            );
         }
     }
 
@@ -56,27 +65,35 @@ class RecipeController extends Controller
      */
     public function show(int $id): JsonResponse
     {
+        if ($id <= 0) {
+            return $this->errorResponse(
+                'Invalid recipe ID.',
+                400,
+                'INVALID_ID'
+            );
+        }
+
         try {
             $recipe = Recipe::where('id', $id)->where('is_active', true)->first();
 
             if (! $recipe) {
-                return response()->json([
-                    'message' => 'Recipe not found.',
-                ], 404);
+                return $this->errorResponse(
+                    'Recipe not found.',
+                    404,
+                    'RECIPE_NOT_FOUND'
+                );
             }
 
             return response()->json([
+                'success' => true,
                 'recipe' => $recipe,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to fetch recipe detail due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to load recipe details right now.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'fetching recipe detail',
+                'Unable to load recipe details right now.'
+            );
         }
     }
 }

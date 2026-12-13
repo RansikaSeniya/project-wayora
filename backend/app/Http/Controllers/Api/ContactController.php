@@ -4,14 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ContactMessage;
-use Illuminate\Database\QueryException;
+use App\Traits\ApiErrorResponses;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class ContactController extends Controller
 {
+    use ApiErrorResponses;
+
     /**
      * Store a new Pet Parent support / nutrition inquiry in MySQL.
      */
@@ -30,14 +31,19 @@ class ContactController extends Controller
                 'name.required' => 'Please enter your name.',
                 'email.required' => 'Please enter your email address.',
                 'email.email' => 'Please enter a valid email address.',
+                'pet_type.in' => 'Pet type must be either cat or dog.',
                 'message.required' => 'Please write a short message so our team can help.',
                 'message.min' => 'Your message must be at least 5 characters long.',
+                'message.max' => 'Your message cannot exceed 2000 characters.',
             ]
         );
 
         try {
             $authUser = $request->user('sanctum');
             $referenceCode = 'WAY-CARE-'.strtoupper(Str::random(6));
+            while (ContactMessage::where('reference_code', $referenceCode)->exists()) {
+                $referenceCode = 'WAY-CARE-'.strtoupper(Str::random(6));
+            }
 
             $inquiry = ContactMessage::create([
                 'user_id' => $authUser?->id,
@@ -48,24 +54,24 @@ class ContactController extends Controller
                     ? trim($validated['pet_name'])
                     : null,
                 'pet_type' => $validated['pet_type'] ?? 'cat',
-                'topic' => $validated['topic'] ?? 'Custom Meal Plan',
+                'topic' => isset($validated['topic']) && trim($validated['topic']) !== ''
+                    ? trim($validated['topic'])
+                    : 'Custom Meal Plan',
                 'message' => trim($validated['message']),
                 'status' => 'received',
             ]);
 
             return response()->json([
+                'success' => true,
                 'message' => 'Your message has been sent to our Pet Parent Care team.',
                 'inquiry' => $inquiry,
             ], 201);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to save contact message due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to send your message right now. Please try again in a moment.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'saving contact inquiry',
+                'Unable to send your message right now. Please try again in a moment.'
+            );
         }
     }
 
@@ -77,25 +83,33 @@ class ContactController extends Controller
         try {
             $user = $request->user();
 
+            if (! $user) {
+                return $this->errorResponse(
+                    'Session expired or unauthorized. Please sign in again.',
+                    401,
+                    'UNAUTHENTICATED'
+                );
+            }
+
             $inquiries = ContactMessage::query()
-                ->where('user_id', $user->id)
-                ->orWhere('email', $user->email)
+                ->where(function ($query) use ($user) {
+                    $query->where('user_id', $user->id)
+                        ->orWhere('email', $user->email);
+                })
                 ->latest()
                 ->take(10)
                 ->get();
 
             return response()->json([
+                'success' => true,
                 'inquiries' => $inquiries,
             ]);
-        } catch (QueryException|\PDOException $e) {
-            Log::error('Failed to fetch user inquiries due to database error', [
-                'code' => $e->getCode(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'message' => 'Unable to load your support messages right now.',
-            ], 500);
+        } catch (\Throwable $e) {
+            return $this->handleServerException(
+                $e,
+                'fetching user support inquiries',
+                'Unable to load your support messages right now.'
+            );
         }
     }
 }

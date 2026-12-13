@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/health', function () {
     return response()->json([
+        'success' => true,
         'status' => 'ok',
         'service' => 'Wayora Pet Nutrition API',
     ]);
@@ -28,7 +29,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/contact/my', [ContactController::class, 'myInquiries']);
     Route::get('/orders/my', [OrderController::class, 'myOrders']);
     Route::get('/meal-plans/my', [MealPlanController::class, 'myPlans']);
-    Route::patch('/meal-plans/{id}', [MealPlanController::class, 'update']);
+    Route::patch('/meal-plans/{id}', [MealPlanController::class, 'update'])->whereNumber('id');
 });
 
 Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
+
+Route::fallback(function () {
+    return response()->json([
+        'success' => false,
+        'error_code' => 'ENDPOINT_NOT_FOUND',
+        'message' => 'The requested API endpoint does not exist.',
+    ], 404);
+});
