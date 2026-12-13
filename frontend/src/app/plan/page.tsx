@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useBowl } from "@/components/BowlContext";
+import { useAuth } from "@/components/AuthContext";
 import { Button } from "@/components/ui/button";
 import {
   ArrowLeft,
@@ -12,6 +13,7 @@ import {
   CheckCircle2,
   Flame,
   Heart,
+  Loader2,
   Minus,
   PawPrint,
   Plus,
@@ -23,6 +25,9 @@ import {
   Utensils,
   Zap,
 } from "lucide-react";
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
 
 const display = { fontFamily: "var(--font-display)" } as const;
 
@@ -128,6 +133,7 @@ const healthGoals = [
 
 export default function MealPlanPage() {
   const { addToBowl, openBowl } = useBowl();
+  const { user, token } = useAuth();
 
   // Wizard State
   const [step, setStep] = useState(1);
@@ -140,7 +146,17 @@ export default function MealPlanPage() {
   const [weightKg, setWeightKg] = useState(4.5);
   const [activity, setActivity] = useState("playful");
   const [selectedGoals, setSelectedGoals] = useState<string[]>(["coat", "picky"]);
+  const [isSaving, setIsSaving] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
+
+  useEffect(() => {
+    if (user?.pet_name) {
+      setPetName(user.pet_name);
+    }
+    if (user?.pet_type === "cat" || user?.pet_type === "dog") {
+      setPetType(user.pet_type);
+    }
+  }, [user]);
 
   // Toggle Health Goals
   const toggleGoal = (id: string) => {
@@ -210,7 +226,37 @@ export default function MealPlanPage() {
   const planBasePrice = petType === "cat" ? 54.0 : 61.0;
   const discountedPrice = (planBasePrice * 0.8).toFixed(2);
 
-  const handleAddPlanToBowl = () => {
+  const handleAddPlanToBowl = async () => {
+    setIsSaving(true);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      await fetch(`${API_BASE_URL}/meal-plans`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          pet_name: petName,
+          pet_type: petType,
+          age_bracket: ageBracket,
+          weight_kg: weightKg,
+          activity_level: activity,
+          health_goals: selectedGoals,
+          primary_recipe: recommendedRecipes[0]?.name,
+          secondary_recipe: recommendedRecipes[1]?.name,
+        }),
+      });
+    } catch {
+      // Still allow adding to bowl even if backend is temporarily offline
+    } finally {
+      setIsSaving(false);
+    }
+
     // Add primary tailored recipes to bowl
     recommendedRecipes.forEach((recipe) => {
       addToBowl({

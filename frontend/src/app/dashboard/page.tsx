@@ -75,6 +75,7 @@ function DogLogo({ className = "w-5 h-5" }: { className?: string }) {
 
 interface PetProfile {
   id: string;
+  mealPlanId?: number;
   name: string;
   type: "cat" | "dog";
   breed: string;
@@ -286,6 +287,92 @@ export default function DashboardPage() {
         }
       })
       .catch(() => {});
+
+    fetch(`${API_BASE_URL}/meal-plans/my`, { headers })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data?.meal_plans) && data.meal_plans.length > 0) {
+          const mapped: PetProfile[] = data.meal_plans.map(
+            (plan: {
+              id: number;
+              pet_name: string;
+              pet_type: "cat" | "dog";
+              age_bracket: string;
+              weight_kg: number;
+              daily_calories: number;
+              daily_pouches: number;
+              primary_recipe: string;
+              secondary_recipe?: string | null;
+              is_paused: boolean;
+            }) => {
+              const isDog = plan.pet_type === "dog";
+              return {
+                id: `plan-${plan.id}`,
+                mealPlanId: plan.id,
+                name: plan.pet_name,
+                type: isDog ? "dog" : "cat",
+                breed:
+                  plan.age_bracket === "baby"
+                    ? "Growing Formula"
+                    : plan.age_bracket === "senior"
+                    ? "Wise Senior Formula"
+                    : "Custom Fresh Plan",
+                age:
+                  plan.age_bracket.charAt(0).toUpperCase() +
+                  plan.age_bracket.slice(1),
+                weight: `${plan.weight_kg} kg`,
+                dailyKcal: plan.daily_calories,
+                dailyPouches: `${plan.daily_pouches} ${
+                  isDog ? "Bowls" : "Pouches"
+                } / day`,
+                nextDelivery: "Tue, Nov 17 • 8:00 AM – 1:00 PM",
+                avatar: isDog
+                  ? "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=500&q=85"
+                  : "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=500&q=85",
+                wellnessScore: 98,
+                streakWeeks: 2,
+                boxRecipes: [
+                  {
+                    id: 1,
+                    name: plan.primary_recipe,
+                    pouches: 14,
+                    price: isDog ? 32.0 : 28.0,
+                    image: isDog
+                      ? "https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=400&q=80"
+                      : "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=400&q=80",
+                  },
+                  ...(plan.secondary_recipe
+                    ? [
+                        {
+                          id: 2,
+                          name: plan.secondary_recipe,
+                          pouches: 14,
+                          price: isDog ? 29.0 : 26.0,
+                          image: isDog
+                            ? "https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=400&q=80"
+                            : "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=400&q=80",
+                        },
+                      ]
+                    : []),
+                ],
+              };
+            }
+          );
+
+          const pausedMap: Record<string, boolean> = {};
+          data.meal_plans.forEach(
+            (plan: { id: number; is_paused: boolean }) => {
+              pausedMap[`plan-${plan.id}`] = Boolean(plan.is_paused);
+            }
+          );
+
+          setPets(mapped);
+          setPausedPets((prev) => ({ ...prev, ...pausedMap }));
+          setSelectedPetId(mapped[0].id);
+        }
+      })
+      .catch(() => {});
   }, [token]);
 
   useEffect(() => {
@@ -330,15 +417,25 @@ export default function DashboardPage() {
   };
 
   const togglePause = () => {
-    setPausedPets((prev) => {
-      const nextState = !prev[activePet.id];
-      triggerToast(
-        nextState
-          ? `${activePet.name}’s next fresh box has been paused.`
-          : `${activePet.name}’s fresh box is active & scheduled!`
-      );
-      return { ...prev, [activePet.id]: nextState };
-    });
+    const nextState = !pausedPets[activePet.id];
+    setPausedPets((prev) => ({ ...prev, [activePet.id]: nextState }));
+    triggerToast(
+      nextState
+        ? `${activePet.name}’s next fresh box has been paused.`
+        : `${activePet.name}’s fresh box is active & scheduled!`
+    );
+
+    if (token && activePet.mealPlanId) {
+      fetch(`${API_BASE_URL}/meal-plans/${activePet.mealPlanId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ is_paused: nextState }),
+      }).catch(() => {});
+    }
   };
 
   const handleSwapRecipe = (swapItem: (typeof availableSwapRecipes)[0]) => {
@@ -358,6 +455,18 @@ export default function DashboardPage() {
     );
     setShowSwapModal(false);
     triggerToast(`Updated ${activePet.name}’s box to ${swapItem.name}!`);
+
+    if (token && activePet.mealPlanId) {
+      fetch(`${API_BASE_URL}/meal-plans/${activePet.mealPlanId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ primary_recipe: swapItem.name }),
+      }).catch(() => {});
+    }
   };
 
   const handleReorderBox = () => {
