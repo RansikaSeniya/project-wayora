@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\MealPlanController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\RecipeController;
+use App\Http\Controllers\Api\ReviewController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', function () {
@@ -22,6 +23,8 @@ Route::post('/orders', [OrderController::class, 'store']);
 Route::post('/meal-plans', [MealPlanController::class, 'store']);
 Route::get('/recipes', [RecipeController::class, 'index']);
 Route::get('/recipes/{id}', [RecipeController::class, 'show'])->whereNumber('id');
+Route::get('/reviews', [ReviewController::class, 'index']);
+Route::post('/reviews', [ReviewController::class, 'store']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'me']);
@@ -30,6 +33,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/orders/my', [OrderController::class, 'myOrders']);
     Route::get('/meal-plans/my', [MealPlanController::class, 'myPlans']);
     Route::patch('/meal-plans/{id}', [MealPlanController::class, 'update'])->whereNumber('id');
+    Route::delete('/reviews/{id}', [ReviewController::class, 'destroy'])->whereNumber('id');
 });
 
 Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);

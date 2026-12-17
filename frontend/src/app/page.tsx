@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Hero from "@/components/Hero";
 import { useBowl } from "@/components/BowlContext";
+import { useAuth } from "@/components/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,9 +17,13 @@ import {
 import { Accordion } from "@/components/ui/accordion";
 import { motion } from "framer-motion";
 import {
+  AlertCircle,
   ArrowRight,
+  CheckCircle2,
   Heart,
   Leaf,
+  Loader2,
+  MessageSquarePlus,
   Minus,
   PawPrint,
   Plus,
@@ -26,6 +31,9 @@ import {
   Sparkles,
   Star,
 } from "lucide-react";
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
 
 const display = { fontFamily: "var(--font-display)" } as const;
 
@@ -203,6 +211,150 @@ export default function Home() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const categories = ["All", "Cats", "Dogs", "Kittens"];
   const { addToBowl, updateQuantity, getItemQuantity, openBowl } = useBowl();
+  const { user, token } = useAuth();
+
+  const [liveReviews, setLiveReviews] = useState(
+    reviews.map((r, idx) => ({
+      id: idx + 1,
+      name: r.name,
+      pet: r.pet,
+      avatar: r.avatar,
+      quote: r.quote,
+      highlight: r.highlight,
+      rating: 5,
+    }))
+  );
+  const [avgRating, setAvgRating] = useState("4.9");
+  const [showReviewForm, setShowReviewForm] = useState(false);
+  const [revName, setRevName] = useState("");
+  const [revPetLabel, setRevPetLabel] = useState("");
+  const [revPetType, setRevPetType] = useState<"cat" | "dog">("cat");
+  const [revRating, setRevRating] = useState(5);
+  const [revHighlight, setRevHighlight] = useState("");
+  const [revQuote, setRevQuote] = useState("");
+  const [revSubmitting, setRevSubmitting] = useState(false);
+  const [revError, setRevError] = useState<string | null>(null);
+  const [revSuccess, setRevSuccess] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setRevName((prev) => prev || user.name || "");
+      if (user.pet_name) {
+        setRevPetLabel((prev) => prev || `Parent to ${user.pet_name}`);
+      }
+      if (user.pet_type === "cat" || user.pet_type === "dog") {
+        setRevPetType(user.pet_type);
+      }
+    }
+  }, [user]);
+
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/reviews`, {
+      headers: { Accept: "application/json" },
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data?.reviews) && data.reviews.length > 0) {
+          setLiveReviews(
+            data.reviews.map(
+              (r: {
+                id: number;
+                author_name: string;
+                pet_label: string;
+                avatar?: string | null;
+                quote: string;
+                highlight?: string | null;
+                rating?: number;
+              }) => ({
+                id: r.id,
+                name: r.author_name,
+                pet: r.pet_label,
+                avatar:
+                  r.avatar ||
+                  "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=400&q=80",
+                quote: r.quote,
+                highlight: r.highlight || "Verified Clean Bowl",
+                rating: r.rating || 5,
+              })
+            )
+          );
+          if (data.average_rating) {
+            setAvgRating(Number(data.average_rating).toFixed(1));
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRevError(null);
+    setRevSubmitting(true);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/reviews`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          author_name: revName,
+          pet_label: revPetLabel,
+          pet_type: revPetType,
+          rating: revRating,
+          highlight: revHighlight || "Verified Clean Bowl",
+          quote: revQuote,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof data?.message === "string"
+            ? data.message
+            : "Unable to publish review right now.";
+        throw new Error(
+          msg.toLowerCase().includes("sqlstate")
+            ? "Unable to publish review right now. Please try again shortly."
+            : msg
+        );
+      }
+
+      if (data?.review) {
+        setLiveReviews((prev) => [
+          {
+            id: data.review.id,
+            name: data.review.author_name,
+            pet: data.review.pet_label,
+            avatar: data.review.avatar,
+            quote: data.review.quote,
+            highlight: data.review.highlight || "Verified Clean Bowl",
+            rating: data.review.rating || 5,
+          },
+          ...prev,
+        ]);
+      }
+
+      setRevQuote("");
+      setRevHighlight("");
+      setRevSuccess(true);
+      setShowReviewForm(false);
+    } catch (err) {
+      setRevError(
+        err instanceof Error
+          ? err.message
+          : "Cannot reach the Wayora API server."
+      );
+    } finally {
+      setRevSubmitting(false);
+    }
+  };
 
   const filteredProducts =
     selectedCategory === "All"
@@ -559,7 +711,7 @@ export default function Home() {
             className="text-center max-w-xl mx-auto mb-14"
           >
             <Badge variant="pink" className="mb-3">
-              4.9 ★ Average Rating
+              {avgRating} ★ Average Rating
             </Badge>
             <h2
               style={display}
@@ -567,13 +719,154 @@ export default function Home() {
             >
               Pet Parents Are Obsessed
             </h2>
+            <div className="mt-5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                style={display}
+                onClick={() => {
+                  setShowReviewForm(!showReviewForm);
+                  setRevSuccess(false);
+                }}
+              >
+                <MessageSquarePlus className="w-4 h-4 text-[#E8457A]" />
+                <span>{showReviewForm ? "Close Review Form" : "Write a Pet Review"}</span>
+              </Button>
+            </div>
           </motion.div>
+
+          {revSuccess && (
+            <div className="max-w-xl mx-auto mb-8 p-4 rounded-3xl bg-[#E8F8F0] border border-[#9FE2BF] text-[#1E7E4C] text-sm font-semibold flex items-center justify-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Thank you! Your verified review has been saved to Wayora.</span>
+            </div>
+          )}
+
+          {showReviewForm && (
+            <form
+              onSubmit={handleSubmitReview}
+              className="max-w-2xl mx-auto mb-12 p-6 sm:p-8 rounded-[34px] bg-[#FFF2F7] border border-white/85 shadow-xl space-y-4"
+            >
+              {revError && (
+                <div className="flex items-start gap-2 p-3 rounded-2xl bg-[#FFE0E9] border border-[#F59DB8] text-[#B42353] text-xs sm:text-sm font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{revError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  required
+                  value={revName}
+                  onChange={(e) => setRevName(e.target.value)}
+                  placeholder="Your Name (e.g. Amara)"
+                  className="px-4 py-3 rounded-2xl bg-white border border-[#F6BFD3] text-sm text-[#1F1924] focus:outline-none focus:border-[#E8457A]"
+                />
+                <input
+                  type="text"
+                  required
+                  value={revPetLabel}
+                  onChange={(e) => setRevPetLabel(e.target.value)}
+                  placeholder="Pet Info (e.g. Mom to Mochi)"
+                  className="px-4 py-3 rounded-2xl bg-white border border-[#F6BFD3] text-sm text-[#1F1924] focus:outline-none focus:border-[#E8457A]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                <div className="flex items-center gap-1.5 bg-white px-3.5 py-2.5 rounded-2xl border border-[#F6BFD3]">
+                  <span className="text-xs font-bold text-[#6E5664] mr-1">Rating:</span>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRevRating(star)}
+                      className="cursor-pointer"
+                    >
+                      <Star
+                        className={`w-4 h-4 ${
+                          star <= revRating
+                            ? "fill-[#FFB400] text-[#FFB400]"
+                            : "text-[#D9C7D1]"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRevPetType("cat")}
+                    className={`py-2.5 rounded-2xl text-xs font-bold border cursor-pointer transition ${
+                      revPetType === "cat"
+                        ? "bg-[#FF6F9C] text-white border-[#FF6F9C]"
+                        : "bg-white text-[#1F1924] border-[#F6BFD3]"
+                    }`}
+                  >
+                    Cat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRevPetType("dog")}
+                    className={`py-2.5 rounded-2xl text-xs font-bold border cursor-pointer transition ${
+                      revPetType === "dog"
+                        ? "bg-[#FF6F9C] text-white border-[#FF6F9C]"
+                        : "bg-white text-[#1F1924] border-[#F6BFD3]"
+                    }`}
+                  >
+                    Dog
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={revHighlight}
+                  onChange={(e) => setRevHighlight(e.target.value)}
+                  placeholder="Short Tag (e.g. Shiny Coat)"
+                  className="px-4 py-2.5 rounded-2xl bg-white border border-[#F6BFD3] text-xs text-[#1F1924] focus:outline-none focus:border-[#E8457A]"
+                />
+              </div>
+
+              <textarea
+                rows={3}
+                required
+                value={revQuote}
+                onChange={(e) => setRevQuote(e.target.value)}
+                placeholder="Share how your pet loved their Wayora fresh bowls..."
+                className="w-full p-4 rounded-2xl bg-white border border-[#F6BFD3] text-sm text-[#1F1924] focus:outline-none focus:border-[#E8457A] resize-none"
+              />
+
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  variant="lime"
+                  size="default"
+                  style={display}
+                  disabled={revSubmitting}
+                >
+                  {revSubmitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Publishing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Publish Review</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
+          )}
 
           {/* Reviews Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-7 mb-24">
-            {reviews.map((rev, i) => (
+            {liveReviews.slice(0, 6).map((rev, i) => (
               <motion.div
-                key={rev.name}
+                key={`${rev.id}-${rev.name}`}
                 initial={{ opacity: 0, scale: 0.88, y: 35 }}
                 whileInView={{ opacity: 1, scale: 1, y: 0 }}
                 viewport={{ once: true }}
@@ -591,7 +884,11 @@ export default function Home() {
                         {[...Array(5)].map((_, s) => (
                           <Star
                             key={s}
-                            className="w-4 h-4 fill-[#FFB400] text-[#FFB400]"
+                            className={`w-4 h-4 ${
+                              s < rev.rating
+                                ? "fill-[#FFB400] text-[#FFB400]"
+                                : "text-[#E5D8DF]"
+                            }`}
                           />
                         ))}
                       </div>
