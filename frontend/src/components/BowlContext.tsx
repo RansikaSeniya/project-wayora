@@ -418,7 +418,7 @@ export function BowlProvider({ children }: { children: React.ReactNode }) {
                       style={display}
                       className="w-full"
                     >
-                      <span>Proceed to Chilled Checkout</span>
+                      <span>Proceed to Checkout</span>
                       <ArrowRight className="w-4 h-4" />
                     </Button>
                   </Link>

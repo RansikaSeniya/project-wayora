@@ -522,14 +522,7 @@ export default function DashboardPage() {
         </div>
 
         <div className="relative z-20 max-w-[1320px] mx-auto flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="space-y-3">
-            <div
-              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/25 backdrop-blur-md border border-white/40 text-white text-xs sm:text-sm font-semibold shadow-sm"
-              style={display}
-            >
-              <Sparkles className="w-4 h-4 text-[#D9F27A]" />
-              <span>Pet Parent Club • 10% Auto-Delivery Savings Active</span>
-            </div>
+          <div className="space-y-2">
             <h1
               style={display}
               className="text-white text-4xl sm:text-5xl font-bold leading-tight drop-shadow-[0_4px_0_rgba(190,40,100,0.2)]"
@@ -537,8 +530,7 @@ export default function DashboardPage() {
               Welcome Back, {user?.name ? user.name.split(" ")[0] : "Amara"}!
             </h1>
             <p className="text-white/95 text-sm sm:text-base max-w-xl">
-              Manage {activePet.name}’s freshly steamed boxes, swap weekly flavors, or adjust
-              portions anytime.
+              Manage {activePet.name}’s meals, orders, and support notes.
             </p>
           </div>
 
@@ -644,67 +636,32 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Fresh Food Wellness Streak */}
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-[#FF6F9C] to-[#E8457A] text-white space-y-2.5 shadow-md">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-white/90">
-                  Coat & Gut Wellness
-                </span>
-                <span
-                  style={display}
-                  className="px-2.5 py-0.5 rounded-full bg-[#D9F27A] text-[#233000] text-xs font-bold"
-                >
-                  {activePet.wellnessScore}% Optimal
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-white/25 overflow-hidden">
-                <div
-                  className="h-full bg-[#D9F27A] rounded-full"
-                  style={{ width: `${activePet.wellnessScore}%` }}
-                />
-              </div>
-              <p className="text-xs text-white/90">
-                🔥 {activePet.streakWeeks}-week fresh food streak! Silky coat & healthy digestion
-                achieved.
-              </p>
-            </div>
-
             <Link href="/plan" className="block">
               <Button variant="outline" size="default" style={display} className="w-full">
-                <span>Recalculate {activePet.name}’s Portions</span>
+                <span>Edit {activePet.name}’s Meal Plan</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </Link>
           </motion.div>
 
-          {/* Right Column: Upcoming Chilled Box & Recipe Swapper */}
+          {/* Right Column: Active Box & Recent Orders */}
           <div className="lg:col-span-8 space-y-7">
-            {/* Next Scheduled Delivery Card */}
+            {/* Active Meal Box Card */}
             <div className="rounded-[36px] bg-[#FFF2F7]/95 backdrop-blur-xl border border-white/85 p-6 sm:p-8 shadow-[0_24px_60px_-15px_rgba(200,45,100,0.22)] space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#F7C9DA] pb-5">
                 <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span
-                      className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                        isPaused
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-[#D9F27A] text-[#233000]"
-                      }`}
-                    >
-                      {isPaused ? "Paused for Vacation" : "Scheduled & Confirmed"}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs text-[#1E965B] font-semibold">
-                      <ThermometerSnowflake className="w-3.5 h-3.5" />
-                      3.2°C Insulated
-                    </span>
-                  </div>
+                  <span
+                    className={`inline-block mb-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${
+                      isPaused
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-[#D9F27A] text-[#233000]"
+                    }`}
+                  >
+                    {isPaused ? "Paused" : "Active Plan"}
+                  </span>
                   <h3 style={display} className="text-2xl sm:text-3xl font-bold text-[#1F1924]">
-                    Next Chilled Box for {activePet.name}
+                    {activePet.name}’s Meal Box
                   </h3>
-                  <p className="text-xs sm:text-sm text-[#6E5664] flex items-center gap-1.5 mt-1">
-                    <Calendar className="w-4 h-4 text-[#E8457A]" />
-                    <span>{isPaused ? "Delivery Paused — Resume anytime" : activePet.nextDelivery}</span>
-                  </p>
                 </div>
 
                 {/* Quick Controls */}
