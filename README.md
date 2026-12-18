@@ -1,54 +1,34 @@
-# Wayora Pet Nutrition — Full-Stack Project
+# Wayora Pet Nutrition
 
-Full-stack pet nutrition web platform split into a **Next.js Frontend** and a **Laravel + MySQL Backend**.
-
-## Folder Structure
-
-- `frontend/` — Next.js 16 (App Router, TypeScript, Tailwind CSS v4, Framer Motion)
-- `backend/` — Laravel 13 + Laravel Sanctum REST API configured for MySQL (`wayora_db`)
+**Wayora Pet Nutrition** is a full-stack pet nutrition e-commerce web application built with **Next.js (TypeScript, Tailwind CSS, Framer Motion)** and a **Laravel + MySQL** REST API. It enables pet parents to explore human-grade steamed recipes for cats and dogs, build custom meal plans, manage pet profiles and deliveries via a Sanctum-authenticated Pet Portal, publish reviews, and place orders.
 
 ---
 
-## 1. Backend Setup (`backend/` — Laravel + MySQL)
+## Tech Stack
 
-1. Start **MySQL** (e.g., via Laragon / XAMPP on `127.0.0.1:3306`) and ensure a database named `wayora_db` exists (Laravel will prompt to create it on first migration, or create `wayora_db` in MySQL).
-2. Check `backend/.env`:
-   ```env
-   DB_CONNECTION=mysql
-   DB_HOST=127.0.0.1
-   DB_PORT=3306
-   DB_DATABASE=wayora_db
-   DB_USERNAME=root
-   DB_PASSWORD=
-   ```
-3. Run migrations & seed the demo account:
-   ```powershell
-   cd backend
-   php artisan migrate --seed
-   php artisan serve --host=127.0.0.1 --port=8000
-   ```
-
-### Auth API Endpoints (`http://127.0.0.1:8000/api`)
-- `POST /api/register` — Create Pet Parent account (`name`, `email`, `password`, `pet_name`, `pet_type`)
-- `POST /api/login` — Authenticate and issue Sanctum Bearer token (`email`, `password`)
-- `GET /api/user` — Fetch authenticated user (`Authorization: Bearer <token>`)
-- `POST /api/logout` — Revoke current Sanctum token
-
-Demo Account (after `php artisan db:seed`):
-- **Email**: `amara@wayorapets.com`
-- **Password**: `password123`
+- **Frontend (`frontend/`)**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Framer Motion, Lucide Icons
+- **Backend (`backend/`)**: Laravel 13, Laravel Sanctum (Bearer Token Auth), MySQL
 
 ---
 
-## 2. Frontend Setup (`frontend/` — Next.js)
+## Key Features
 
-1. Check `frontend/.env.local`:
-   ```env
-   NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api
-   ```
-2. Start the Next.js development server:
-   ```powershell
-   cd frontend
-   npm run dev
-   ```
-3. Open `http://localhost:3000/login` or `http://localhost:3000/register`.
+- **Pet Parent Authentication**: Register, Login, Logout, and authenticated profile management via Laravel Sanctum.
+- **Dynamic Recipes Catalog**: Browse and filter cat, dog, and kitten/puppy recipes loaded from MySQL, with interactive Bowl (cart) management.
+- **Custom Meal Plan Builder**: 4-step interactive quiz calculating daily calories and portions, saved to MySQL.
+- **Pet Portal Dashboard**: Switch between pets, pause/resume meal boxes, swap flavors, and view past orders and support notes.
+- **Checkout & Orders**: Streamlined delivery checkout (`Card` / `Cash on Delivery`) with server-side totals and order confirmation.
+- **Verified Pet Reviews & Support Tickets**: Publish star-rated pet reviews and send kitchen support inquiries directly to MySQL.
+- **Centralized Error Handling**: Consistent, sanitized JSON API error responses (never exposing raw SQL or stack traces).
+
+---
+
+## Project Structure
+
+```text
+project-wayora/
+├── frontend/   # Next.js 16 frontend application
+└── backend/    # Laravel 13 + Sanctum + MySQL REST API
+```
+
+---
