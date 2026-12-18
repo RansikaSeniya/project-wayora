@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { useBowl } from "@/components/BowlContext";
 import { useAuth } from "@/components/AuthContext";
+import { apiRequest } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   ArrowRight,
@@ -426,15 +427,17 @@ export default function DashboardPage() {
     );
 
     if (token && activePet.mealPlanId) {
-      fetch(`${API_BASE_URL}/meal-plans/${activePet.mealPlanId}`, {
+      apiRequest(`/meal-plans/${activePet.mealPlanId}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ is_paused: nextState }),
-      }).catch(() => {});
+        token,
+        body: { is_paused: nextState },
+      }).catch((err) => {
+        triggerToast(
+          err instanceof Error
+            ? err.message
+            : "Could not sync pause state with server."
+        );
+      });
     }
   };
 
@@ -457,15 +460,17 @@ export default function DashboardPage() {
     triggerToast(`Updated ${activePet.name}’s box to ${swapItem.name}!`);
 
     if (token && activePet.mealPlanId) {
-      fetch(`${API_BASE_URL}/meal-plans/${activePet.mealPlanId}`, {
+      apiRequest(`/meal-plans/${activePet.mealPlanId}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ primary_recipe: swapItem.name }),
-      }).catch(() => {});
+        token,
+        body: { primary_recipe: swapItem.name },
+      }).catch((err) => {
+        triggerToast(
+          err instanceof Error
+            ? err.message
+            : "Could not sync recipe swap with server."
+        );
+      });
     }
   };
 

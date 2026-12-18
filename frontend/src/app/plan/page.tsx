@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useBowl } from "@/components/BowlContext";
 import { useAuth } from "@/components/AuthContext";
+import { apiRequest } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   ArrowLeft,
@@ -147,6 +148,7 @@ export default function MealPlanPage() {
   const [activity, setActivity] = useState("playful");
   const [selectedGoals, setSelectedGoals] = useState<string[]>(["coat", "picky"]);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [addedToCart, setAddedToCart] = useState(false);
 
   useEffect(() => {
@@ -228,19 +230,13 @@ export default function MealPlanPage() {
 
   const handleAddPlanToBowl = async () => {
     setIsSaving(true);
+    setSaveNotice(null);
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
-      await fetch(`${API_BASE_URL}/meal-plans`, {
+      await apiRequest("/meal-plans", {
         method: "POST",
-        headers,
-        body: JSON.stringify({
+        token,
+        fallbackError: "Unable to sync plan to server right now.",
+        body: {
           pet_name: petName,
           pet_type: petType,
           age_bracket: ageBracket,
@@ -249,10 +245,15 @@ export default function MealPlanPage() {
           health_goals: selectedGoals,
           primary_recipe: recommendedRecipes[0]?.name,
           secondary_recipe: recommendedRecipes[1]?.name,
-        }),
+        },
       });
-    } catch {
-      // Still allow adding to bowl even if backend is temporarily offline
+      setSaveNotice(`Saved ${petName}’s custom plan to your Wayora profile!`);
+    } catch (err) {
+      setSaveNotice(
+        err instanceof Error
+          ? err.message
+          : "Added to Bowl locally (API server offline)."
+      );
     } finally {
       setIsSaving(false);
     }
@@ -899,10 +900,16 @@ export default function MealPlanPage() {
                       variant="lime"
                       size="lg"
                       style={display}
+                      disabled={isSaving}
                       onClick={handleAddPlanToBowl}
                       className="text-base px-8 h-14"
                     >
-                      {addedToCart ? (
+                      {isSaving ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                          <span>Saving Plan...</span>
+                        </>
+                      ) : addedToCart ? (
                         <>
                           <CheckCircle2 className="w-5 h-5" />
                           <span>Added to Bowl!</span>
@@ -915,6 +922,12 @@ export default function MealPlanPage() {
                       )}
                     </Button>
                   </div>
+
+                  {saveNotice && (
+                    <div className="text-xs font-medium text-[#D9F27A] bg-white/10 px-4 py-2.5 rounded-2xl border border-white/15">
+                      {saveNotice}
+                    </div>
+                  )}
 
                   <div className="pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-4 text-xs text-white/80">
                     <span className="flex items-center gap-1.5">

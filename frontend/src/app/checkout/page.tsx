@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useBowl } from "@/components/BowlContext";
 import { useAuth } from "@/components/AuthContext";
+import { apiRequest } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   AlertCircle,
@@ -107,6 +108,56 @@ export default function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trackingStep, setTrackingStep] = useState(2); // 1: Kitchen steaming, 2: Cold-Insulated, 3: Out for delivery
+  const [trackInput, setTrackInput] = useState("");
+  const [trackLoading, setTrackLoading] = useState(false);
+  const [trackError, setTrackError] = useState<string | null>(null);
+
+  const handleTrackOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trackInput.trim()) return;
+    setTrackError(null);
+    setTrackLoading(true);
+    try {
+      const data = await apiRequest<{
+        order: {
+          order_number: string;
+          parent_name: string;
+          pet_name: string;
+          address: string;
+          phone: string;
+          instructions?: string;
+          delivery_day: string;
+          delivery_slot?: string;
+          status: string;
+        };
+      }>(`/orders/${encodeURIComponent(trackInput.trim())}`, {
+        fallbackError: "Order not found. Please check your order number.",
+      });
+
+      const found = data.order;
+      setOrderNumber(found.order_number);
+      setParentName(found.parent_name);
+      setPetName(found.pet_name);
+      setAddress(found.address);
+      setPhone(found.phone);
+      if (found.instructions) setInstructions(found.instructions);
+      setSelectedDay(found.delivery_day);
+      setTrackingStep(
+        found.status === "preparing"
+          ? 1
+          : found.status === "out_for_delivery" || found.status === "delivered"
+          ? 3
+          : 2
+      );
+      setOrderPlaced(true);
+    } catch (err) {
+      setTrackError(
+        err instanceof Error ? err.message : "Unable to look up that order."
+      );
+    } finally {
+      setTrackLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -135,53 +186,37 @@ export default function CheckoutPage() {
     setIsSubmitting(true);
 
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
-      const res = await fetch(`${API_BASE_URL}/orders`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          parent_name: parentName,
-          email: user?.email || undefined,
-          pet_name: petName,
-          pet_type: petType,
-          phone,
-          address,
-          instructions,
-          delivery_day: selectedDay,
-          delivery_slot: selectedSlot,
-          frequency,
-          payment_method: paymentMethod,
-          promo_applied: promoApplied,
-          items: items.map((i) => ({
-            id: i.id,
-            name: i.name,
-            category: i.category,
-            price: i.price,
-            quantity: i.quantity,
-            image: i.image,
-          })),
-        }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        const rawMsg =
-          typeof data?.message === "string"
-            ? data.message
-            : "Unable to place your order right now. Please try again.";
-        const safeMsg = rawMsg.toLowerCase().includes("sqlstate")
-          ? "Unable to place your order right now. Please try again shortly."
-          : rawMsg;
-        throw new Error(safeMsg);
-      }
+      const data = await apiRequest<{ order?: { order_number?: string } }>(
+        "/orders",
+        {
+          method: "POST",
+          token,
+          fallbackError:
+            "Unable to place your order right now. Please try again shortly.",
+          body: {
+            parent_name: parentName,
+            email: user?.email || undefined,
+            pet_name: petName,
+            pet_type: petType,
+            phone,
+            address,
+            instructions,
+            delivery_day: selectedDay,
+            delivery_slot: selectedSlot,
+            frequency,
+            payment_method: paymentMethod,
+            promo_applied: promoApplied,
+            items: items.map((i) => ({
+              id: i.id,
+              name: i.name,
+              category: i.category,
+              price: i.price,
+              quantity: i.quantity,
+              image: i.image,
+            })),
+          },
+        }
+      );
 
       if (data?.order?.order_number) {
         setOrderNumber(data.order.order_number);
@@ -809,6 +844,36 @@ export default function CheckoutPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Track Existing Order Lookup */}
+              <form
+                onSubmit={handleTrackOrder}
+                className="p-5 rounded-3xl bg-[#FFF2F7]/95 border border-white/85 shadow-sm space-y-3"
+              >
+                <div className="flex items-center gap-2 font-bold text-xs text-[#1F1924]" style={display}>
+                  <Truck className="w-4 h-4 text-[#E8457A]" />
+                  <span>Track an Existing Order</span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={trackInput}
+                    onChange={(e) => setTrackInput(e.target.value)}
+                    placeholder="e.g. WAY-90715"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white border border-[#F6BFD3] text-xs uppercase text-[#1F1924] focus:outline-none focus:border-[#E8457A]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={trackLoading}
+                    className="px-4 py-2 rounded-xl bg-[#1F1924] text-[#D9F27A] text-xs font-bold hover:opacity-90 transition cursor-pointer disabled:opacity-50"
+                  >
+                    {trackLoading ? "..." : "Track"}
+                  </button>
+                </div>
+                {trackError && (
+                  <p className="text-[11px] font-medium text-[#B42353]">{trackError}</p>
+                )}
+              </form>
 
               {/* Guarantees Box */}
               <div className="p-5 rounded-3xl bg-[#FFE8F1] border border-white/80 space-y-2.5 text-xs text-[#6E5664]">

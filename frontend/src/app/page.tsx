@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Hero from "@/components/Hero";
 import { useBowl } from "@/components/BowlContext";
 import { useAuth } from "@/components/AuthContext";
+import { apiRequest } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -209,6 +210,7 @@ const faqs = [
 
 export default function Home() {
   const [selectedCategory, setSelectedCategory] = useState("All");
+  const [liveProducts, setLiveProducts] = useState(products);
   const categories = ["All", "Cats", "Dogs", "Kittens"];
   const { addToBowl, updateQuantity, getItemQuantity, openBowl } = useBowl();
   const { user, token } = useAuth();
@@ -249,35 +251,77 @@ export default function Home() {
   }, [user]);
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/reviews`, {
-      headers: { Accept: "application/json" },
-    })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const data = await res.json();
+    apiRequest<{
+      recipes?: {
+        id: number;
+        name: string;
+        category: string;
+        badge?: string;
+        calories: string;
+        protein: string;
+        price: number;
+        rating?: string;
+        reviews_count?: number;
+        image: string;
+        description: string;
+      }[];
+    }>("/recipes")
+      .then((data) => {
+        if (Array.isArray(data?.recipes) && data.recipes.length > 0) {
+          setLiveProducts(
+            data.recipes.slice(0, 4).map((r, idx) => ({
+              id: r.id,
+              name: r.name,
+              category:
+                r.category === "Kittens & Puppies" ? "Kittens" : r.category,
+              tag: r.badge || "Fresh Steamed",
+              tagVariant:
+                idx === 0
+                  ? ("pink" as const)
+                  : idx === 1
+                  ? ("lime" as const)
+                  : idx === 2
+                  ? ("default" as const)
+                  : ("secondary" as const),
+              calories: r.calories,
+              protein: r.protein,
+              price: `$${Number(r.price).toFixed(2)}`,
+              rating: r.rating || "5.0",
+              reviews: r.reviews_count ?? 140,
+              image: r.image,
+              description: r.description,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+
+    apiRequest<{
+      average_rating?: number;
+      reviews?: {
+        id: number;
+        author_name: string;
+        pet_label: string;
+        avatar?: string | null;
+        quote: string;
+        highlight?: string | null;
+        rating?: number;
+      }[];
+    }>("/reviews")
+      .then((data) => {
         if (Array.isArray(data?.reviews) && data.reviews.length > 0) {
           setLiveReviews(
-            data.reviews.map(
-              (r: {
-                id: number;
-                author_name: string;
-                pet_label: string;
-                avatar?: string | null;
-                quote: string;
-                highlight?: string | null;
-                rating?: number;
-              }) => ({
-                id: r.id,
-                name: r.author_name,
-                pet: r.pet_label,
-                avatar:
-                  r.avatar ||
-                  "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=400&q=80",
-                quote: r.quote,
-                highlight: r.highlight || "Verified Clean Bowl",
-                rating: r.rating || 5,
-              })
-            )
+            data.reviews.map((r) => ({
+              id: r.id,
+              name: r.author_name,
+              pet: r.pet_label,
+              avatar:
+                r.avatar ||
+                "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=400&q=80",
+              quote: r.quote,
+              highlight: r.highlight || "Verified Clean Bowl",
+              rating: r.rating || 5,
+            }))
           );
           if (data.average_rating) {
             setAvgRating(Number(data.average_rating).toFixed(1));
@@ -292,50 +336,42 @@ export default function Home() {
     setRevError(null);
     setRevSubmitting(true);
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
-      const res = await fetch(`${API_BASE_URL}/reviews`, {
+      const data = await apiRequest<{
+        review?: {
+          id: number;
+          author_name: string;
+          pet_label: string;
+          avatar?: string;
+          quote: string;
+          highlight?: string;
+          rating?: number;
+        };
+      }>("/reviews", {
         method: "POST",
-        headers,
-        body: JSON.stringify({
+        token,
+        fallbackError: "Unable to publish review right now. Please try again shortly.",
+        body: {
           author_name: revName,
           pet_label: revPetLabel,
           pet_type: revPetType,
           rating: revRating,
           highlight: revHighlight || "Verified Clean Bowl",
           quote: revQuote,
-        }),
+        },
       });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg =
-          typeof data?.message === "string"
-            ? data.message
-            : "Unable to publish review right now.";
-        throw new Error(
-          msg.toLowerCase().includes("sqlstate")
-            ? "Unable to publish review right now. Please try again shortly."
-            : msg
-        );
-      }
 
       if (data?.review) {
         setLiveReviews((prev) => [
           {
-            id: data.review.id,
-            name: data.review.author_name,
-            pet: data.review.pet_label,
-            avatar: data.review.avatar,
-            quote: data.review.quote,
-            highlight: data.review.highlight || "Verified Clean Bowl",
-            rating: data.review.rating || 5,
+            id: data.review!.id,
+            name: data.review!.author_name,
+            pet: data.review!.pet_label,
+            avatar:
+              data.review!.avatar ||
+              "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=400&q=80",
+            quote: data.review!.quote,
+            highlight: data.review!.highlight || "Verified Clean Bowl",
+            rating: data.review!.rating || 5,
           },
           ...prev,
         ]);
@@ -358,8 +394,8 @@ export default function Home() {
 
   const filteredProducts =
     selectedCategory === "All"
-      ? products
-      : products.filter((p) => p.category === selectedCategory);
+      ? liveProducts
+      : liveProducts.filter((p) => p.category === selectedCategory);
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-[#FFD4E3] via-[#FFDFEB] to-[#FFD2E2] text-[#2A1621] overflow-x-hidden">
